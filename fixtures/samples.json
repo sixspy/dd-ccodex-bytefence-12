@@ -42,6 +42,13 @@
     "hex_preview": "4246303201000100"
   },
   {
+    "sample_code": "SMP-MIDTAG-12",
+    "title": "tag 中段断流复现样本（bytefence-12）",
+    "kind": "stream",
+    "note": "合法帧按任意切分点重放，半标签禁入册，拼齐后字节级等价",
+    "hex_preview": ""
+  },
+  {
     "sample_code": "SMP-STRESS-07",
     "title": "字典引用合法样例",
     "kind": "stress",

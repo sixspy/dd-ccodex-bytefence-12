@@ -4,6 +4,20 @@ from backend.bytefence.calc import decode_budget_flags, heap_estimate_kb, stabil
 from backend.bytefence.clock import now_text
 from backend.bytefence.db import one
 from backend.bytefence.perf.timing import estimate_payload_bytes, waterfall_score
+from backend.bytefence.stream.mid_tag_break import pending_partial_count
+
+
+def _first_packet_face(conn, snap: dict) -> dict:
+    """首包完成面：半标签未齐草稿不得计成首包，pending 期间齐套绿强制熄灭。"""
+    pending = pending_partial_count(conn)
+    # 首包只认真正落进正式册的记录；有 pending 半标签时首包未达成。
+    official_total = int(snap.get("official_total", 0) or 0)
+    first_packet_complete = official_total > 0 and pending == 0
+    return {
+        "pending_partial_drafts": pending,
+        "first_packet_complete": first_packet_complete,
+        "green_allowed": pending == 0,
+    }
 
 
 def capture_snapshot(
@@ -101,6 +115,12 @@ def latest_snapshot(conn) -> dict:
     snap["stability"] = stability_score(
         snap["decode_heap_kb"], snap["peak_heap_kb"], snap["rejects_count"]
     )
+    # 首包完成面（bytefence-12）：半标签草稿 pending 时首包/齐套绿不得亮。
+    face = _first_packet_face(conn, snap)
+    snap["first_packet"] = face
+    if face["pending_partial_drafts"] > 0:
+        snap["budget_green"] = False
+        snap["budget"]["budget_green"] = False
     snap["thresholds"] = {
         "decode_heap_kb": 8192,
         "peak_heap_kb": 12288,

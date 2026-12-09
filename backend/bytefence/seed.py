@@ -60,6 +60,10 @@ def _build_sample_hex(sample_code: str) -> str:
             b"dict-bytes",
             {"record_id": "REC-DICT-01", "title": "字典引用样例", "body": "0x0005 指向 0x0004"},
         ).hex()
+    if sample_code == "SMP-MIDTAG-12":
+        return encode_payload_record(
+            "SMP-MIDTAG-12", "半截标签复现", "流在 tag 中段断开"
+        ).hex()
     return ""
 
 

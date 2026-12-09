@@ -40,5 +40,11 @@ def test_each_cut_pending(authed):
             )
         assert response.status_code == 200, mod.PATH
         data = response.json()
-        assert data.get("pending") is True
-        assert data.get("wrote") is False
+        if mod.CUT_NO == 12:
+            # 切口 12 已落地：不再 pending，回乙路径三面终检
+            assert data.get("pending") is False
+            assert data.get("policy") == "lane-b"
+            assert "faces" in data["observation"]
+        else:
+            assert data.get("pending") is True
+            assert data.get("wrote") is False

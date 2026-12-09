@@ -6,13 +6,14 @@ from pydantic import BaseModel, Field
 from backend.bytefence.auth import enter, leave, user_dep
 from backend.bytefence.codec.frame import body_from_text, preview_tree
 from backend.bytefence.cut_registry import all_cuts
-from backend.bytefence.db import session
+from backend.bytefence.db import session, write_lock
 from backend.bytefence.lookup import Missing
 from backend.bytefence.perf.snapshot import latest_snapshot
 from backend.bytefence.records import list_records, record_stats, session_record_summary
 from backend.bytefence.samples import list_decode_sessions, list_samples
 from backend.bytefence.shadow import draft_board, list_drafts
 from backend.bytefence.stream.decode_ingest import append_chunk, buffer_state, one_shot_ingest, preview_bytes
+from backend.bytefence.stream.mid_tag_break import list_partial_drafts, replay_split_equivalence
 from backend.bytefence.vocab import session_badge, session_phase_rail
 
 router = APIRouter(prefix="/api/fence", tags=["编解码读"])
@@ -116,6 +117,29 @@ def buffers(session_code: str | None = None, _user: dict = Depends(user_dep)):
     return _read(buffer_state, session_code)
 
 
+@router.get("/partial-drafts")
+def partial_drafts(session_code: str | None = None, _user: dict = Depends(user_dep)):
+    return _read(list_partial_drafts, session_code)
+
+
+class ReplayIn(BaseModel):
+    session_code: str
+    record_id: str = "SMP-MIDTAG-12"
+    title: str = "半截标签重放"
+    body: str = "流在 tag 中段断开"
+
+
+@router.post("/stream/mid-tag/replay")
+def mid_tag_replay(body: ReplayIn, _user: dict = Depends(user_dep)):
+    from backend.bytefence.codec.frame import encode_payload_record
+
+    frame = encode_payload_record(body.record_id, body.title, body.body)
+    report = replay_split_equivalence(frame)
+    report["session_code"] = body.session_code
+    report["policy"] = "lane-b"
+    return report
+
+
 @router.post("/ingest/chunk")
 def ingest_chunk(body: IngestIn, user: dict = Depends(user_dep)):
     try:
@@ -128,7 +152,8 @@ def ingest_chunk(body: IngestIn, user: dict = Depends(user_dep)):
         result["operator"] = user["display_name"]
         return result
 
-    return _read(_ingest)
+    with write_lock():
+        return _read(_ingest)
 
 
 @router.post("/ingest/oneshot")
@@ -143,7 +168,8 @@ def ingest_oneshot(body: PreviewIn, user: dict = Depends(user_dep)):
         result["operator"] = user["display_name"]
         return result
 
-    return _read(_one)
+    with write_lock():
+        return _read(_one)
 
 
 @router.post("/decode/preview")

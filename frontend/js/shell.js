@@ -6,6 +6,7 @@ import { IngestDesk } from "./ingest_desk.js";
 import { DecodePreview } from "./decode_preview.js";
 import { OfficialRegistry } from "./official_registry.js";
 import { IsolateDesk } from "./isolate_desk.js";
+import { PartialDraftDesk } from "./partial_draft_desk.js";
 import { StabilityBoard } from "./stability_board.js";
 import { PendingStrip } from "./pending_strip.js";
 
@@ -24,6 +25,7 @@ if (!window.Vue) {
       DecodePreview,
       OfficialRegistry,
       IsolateDesk,
+      PartialDraftDesk,
       StabilityBoard,
       PendingStrip,
     },
@@ -41,6 +43,7 @@ if (!window.Vue) {
         sessionSummary: null,
         drafts: [],
         draftBoard: null,
+        partialDrafts: [],
         buffers: [],
         perf: null,
         cutList: [],
@@ -61,6 +64,7 @@ if (!window.Vue) {
           { id: "preview", label: "解码预览" },
           { id: "official", label: "正式记录册" },
           { id: "isolate", label: "隔离草稿台" },
+          { id: "partial", label: "未齐草稿台" },
           { id: "stability", label: "内存与稳定看板" },
         ];
       },
@@ -131,18 +135,20 @@ if (!window.Vue) {
         this.sessionCode = code;
         this.pendingText = "";
         try {
-          const [summary, records, drafts, board, buffers] = await Promise.all([
+          const [summary, records, drafts, board, buffers, partialDrafts] = await Promise.all([
             request(`/api/fence/sessions/${code}/summary`, { token: this.token }),
             request(`/api/fence/records?session_code=${encodeURIComponent(code)}`, { token: this.token }),
             request(`/api/fence/isolated?session_code=${encodeURIComponent(code)}`, { token: this.token }),
             request("/api/fence/isolated/board", { token: this.token }),
             request(`/api/fence/buffers?session_code=${encodeURIComponent(code)}`, { token: this.token }),
+            request(`/api/fence/partial-drafts?session_code=${encodeURIComponent(code)}`, { token: this.token }),
           ]);
           this.sessionSummary = summary;
           this.records = records;
           this.drafts = drafts;
           this.draftBoard = board;
           this.buffers = buffers;
+          this.partialDrafts = partialDrafts;
           this.sessionDetail = this.sessions.find((s) => s.session_code === code) || null;
         } catch (err) {
           this.error = err.message;
@@ -171,7 +177,13 @@ if (!window.Vue) {
             },
           });
           this.lastIngest = result;
-          this.pendingText = `缓冲 ${result.buffer_len} 字节，正式帧 ${result.frames_ok}`;
+          if (result.partial && result.partial.is_partial) {
+            this.pendingText = `半标签停留（${result.partial.phase}）：未齐草稿禁入册，正式册零增，缓冲 ${result.buffer_len} 字节`;
+          } else if (result.complete) {
+            this.pendingText = `拼齐一次成型：正式帧 ${result.frames_ok}，首包完成=${result.first_packet_complete}`;
+          } else {
+            this.pendingText = `缓冲 ${result.buffer_len} 字节，正式帧 ${result.frames_ok}`;
+          }
           await this.loadSession(this.sessionCode);
           this.perf = await request("/api/fence/perf/snapshot", { token: this.token });
         } catch (err) {
@@ -284,6 +296,10 @@ if (!window.Vue) {
             v-show="view === 'isolate'"
             :drafts="drafts"
             :board="draftBoard"
+          />
+          <partial-draft-desk
+            v-show="view === 'partial'"
+            :drafts="partialDrafts"
           />
           <stability-board v-show="view === 'stability'" :snapshot="perf" />
         </main>

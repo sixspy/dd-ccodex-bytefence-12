@@ -2,10 +2,14 @@
 
 import os
 import sqlite3
+import threading
 from contextlib import contextmanager
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
+
+# 进程内写锁：两路交错投喂同缓冲时串行化，杜绝双解码器同时宣告入册成功（bytefence-12/13 争用面）。
+_WRITE_LOCK = threading.RLock()
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS users (
@@ -80,6 +84,21 @@ CREATE TABLE IF NOT EXISTS ingest_rejects (
   byte_len INTEGER NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS partial_tag_drafts (
+  id INTEGER PRIMARY KEY,
+  session_code TEXT NOT NULL,
+  stream_id TEXT NOT NULL,
+  hex_preview TEXT NOT NULL,
+  byte_len INTEGER NOT NULL,
+  phase TEXT NOT NULL,
+  reason TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  completed_at TEXT,
+  status TEXT NOT NULL DEFAULT 'pending',
+  UNIQUE (session_code, stream_id)
+);
+
 CREATE TABLE IF NOT EXISTS memory_stability_log (
   id INTEGER PRIMARY KEY,
   captured_at TEXT NOT NULL,
@@ -109,10 +128,18 @@ def db_path() -> Path:
 def connect() -> sqlite3.Connection:
     path = db_path()
     path.parent.mkdir(parents=True, exist_ok=True)
-    conn = sqlite3.connect(path)
+    conn = sqlite3.connect(path, timeout=30, check_same_thread=False)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys = ON")
+    conn.execute("PRAGMA busy_timeout = 30000")
     return conn
+
+
+@contextmanager
+def write_lock():
+    """串行化所有写事务，两路并发投喂不得交错提交。"""
+    with _WRITE_LOCK:
+        yield
 
 
 def init_schema(conn: sqlite3.Connection) -> None:

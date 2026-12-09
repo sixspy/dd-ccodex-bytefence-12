@@ -427,3 +427,23 @@ button, input, select, textarea {
   background: rgba(17, 25, 22, 0.85);
 }
 .perf-card .big { font-size: 22px; margin: 8px 0; }
+/* bytefence-12 半标签未齐草稿 / 首包面 */
+.chip-ok {
+  display: inline-block;
+  padding: 2px 8px;
+  border-radius: 10px;
+  font-size: 12px;
+  color: var(--steel);
+  background: var(--ok);
+}
+.chip-warn {
+  display: inline-block;
+  padding: 2px 8px;
+  border-radius: 10px;
+  font-size: 12px;
+  color: var(--steel);
+  background: var(--warn);
+}
+tr.row-pending {
+  background: rgba(255, 167, 38, 0.08);
+}

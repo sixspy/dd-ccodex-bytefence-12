@@ -254,6 +254,7 @@ def decode_container(
     max_tlv: int = DEFAULT_MAX_TLV,
     strict_crc: bool = False,
     allow_trailing: bool = False,
+    allow_empty: bool = False,
 ) -> DecodeOk | DecodeReject:
     if len(data) < HEADER_LEN:
         return DecodeReject("数据过短", len(data))
@@ -261,6 +262,10 @@ def decode_container(
         return DecodeReject("魔数不是 BF02", 4)
     version = data[4]
     body = data[HEADER_LEN:]
+    if not body and not allow_empty:
+        # 只有魔数+版本、tag 一字节未到：断在标签边界前的半包，
+        # 绝不能当成「完整空帧」宣告成功（bytefence-12 主链路）。
+        return DecodeReject("标签或长度截断", len(data), at_offset=HEADER_LEN)
     nodes, err, consumed = _parse_tlv_sequence(
         body,
         0,
@@ -323,7 +328,7 @@ def decode_stream(buf: bytes) -> tuple[list[DecodeOk], list[DecodeReject], bytes
             chunk = rest
         else:
             chunk = rest[:next_magic]
-        parsed = decode_container(chunk, allow_trailing=False)
+        parsed = decode_container(chunk, allow_trailing=False, allow_empty=next_magic != -1)
         if isinstance(parsed, DecodeReject):
             if parsed.reason in PARTIAL_REASONS and next_magic == -1:
                 break
